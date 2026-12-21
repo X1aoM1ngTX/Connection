@@ -1,0 +1,26 @@
+{
+  "name": "connection-cs-words",
+  "private": true,
+  "version": "0.1.0",
+  "description": "面向程序员的摸鱼刷卡背单词 Android App（Vue 3 + Capacitor）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "cap:sync": "vite build && npx cap sync android",
+    "cap:open": "npx cap open android",
+    "audio:gen": "python scripts/generate_audio.py"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.4.0",
+    "@capacitor/core": "^7.4.0",
+    "lucide-vue-next": "^0.511.0",
+    "vue": "^3.5.13"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.4.0",
+    "@vitejs/plugin-vue": "^5.2.3",
+    "vite": "^6.3.5"
+  }
+}

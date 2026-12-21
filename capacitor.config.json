@@ -1,0 +1,10 @@
+{
+  "appId": "com.connection.cswords",
+  "appName": "Connection",
+  "webDir": "dist",
+  "backgroundColor": "#0b0f14",
+  "android": {
+    "backgroundColor": "#0b0f14",
+    "allowMixedContent": false
+  }
+}

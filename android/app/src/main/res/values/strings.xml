@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Connection</string>
+    <string name="title_activity_main">Connection</string>
+    <string name="package_name">com.connection.cswords</string>
+    <string name="custom_url_scheme">com.connection.cswords</string>
+</resources>

@@ -236,6 +236,7 @@
       "pitfall": "读音与 bite 完全相同（/baɪt/）。",
       "code": "// 1 KB = 1024 bytes (binary)",
       "example": "An ASCII character fits inside a single byte.",
+      "exampleTts": "An ass key character fits inside a single byte.",
       "exampleZh": "一个 ASCII 字符刚好装进一个字节里。"
     },
     {

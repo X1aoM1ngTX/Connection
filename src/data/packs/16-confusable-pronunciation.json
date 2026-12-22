@@ -308,6 +308,7 @@
       "pitfall": "读作 ASS-key（/ˈæski/），不是逐字母 A-S-C-I-I。",
       "code": "// 'A' = 65, 'a' = 97, '0' = 48",
       "example": "ASCII only covers English letters, digits, and basic punctuation.",
+      "exampleTts": "Ass key only covers English letters, digits, and basic punctuation.",
       "exampleZh": "ASCII 只涵盖英文字母、数字和基础标点。"
     },
     {

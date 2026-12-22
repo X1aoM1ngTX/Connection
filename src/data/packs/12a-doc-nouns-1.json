@@ -207,6 +207,7 @@
       "pitfall": "重音在第一音节 AL-fuh-bet，注意第二音节弱读为 /ə/，末尾 bet 清晰发 /bet/。",
       "code": "const ALPHABET = \"abcdefghijklmnopqrstuvwxyz\";",
       "example": "Base64 encoding maps arbitrary binary data onto a 64-character ASCII alphabet.",
+      "exampleTts": "Base64 encoding maps arbitrary binary data onto a 64-character ass key alphabet.",
       "exampleZh": "Base64 编码将任意二进制数据映射到由 64 个 ASCII 字符组成的字母表上。"
     },
     {

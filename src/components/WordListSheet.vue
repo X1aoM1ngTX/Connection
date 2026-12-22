@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { X, Volume2, Bookmark, Search } from 'lucide-vue-next'
 import { useAudio } from '../composables/useAudio'
 import { useProgress } from '../composables/useProgress'
@@ -17,6 +17,11 @@ const { state, getStatus, isStarred, toggleStar } = useProgress()
 
 const filter = ref('all')
 const query = ref('')
+const displayLimit = ref(120)
+
+watch([filter, query], () => {
+  displayLimit.value = 120
+})
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -35,11 +40,14 @@ const filtered = computed(() => {
   })
 })
 
+const visibleWords = computed(() => filtered.value.slice(0, displayLimit.value))
+const remainingCount = computed(() => Math.max(0, filtered.value.length - visibleWords.value.length))
+
 function speak(w) {
   play({
     packId: w.packId,
     wordId: w.id,
-    text: w.word,
+    text: w.ttsText || w.word,
     type: 'word',
     rate: state.settings.speechRate,
   })
@@ -85,7 +93,7 @@ function statusLabel(w) {
         <div class="word-rows">
           <div v-if="!filtered.length" class="empty">无匹配单词</div>
           <div
-            v-for="w in filtered"
+            v-for="w in visibleWords"
             :key="w.packId + ':' + w.id"
             class="row"
             @click="allowJump ? emit('select-word', w) : speak(w)"
@@ -128,6 +136,13 @@ function statusLabel(w) {
               />
             </button>
           </div>
+          <button
+            v-if="remainingCount > 0"
+            class="load-more-btn num"
+            @click="displayLimit += 120"
+          >
+            加载更多（剩余 {{ remainingCount }} 词）
+          </button>
         </div>
       </div>
     </div>
@@ -292,5 +307,20 @@ function statusLabel(w) {
 
 .row-star.active {
   color: var(--warning);
+}
+
+.load-more-btn {
+  width: 100%;
+  height: 40px;
+  margin-top: 8px;
+  border-radius: var(--r-sm);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.load-more-btn:active {
+  background: var(--surface-hover);
+  color: var(--text);
 }
 </style>

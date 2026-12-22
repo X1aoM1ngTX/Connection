@@ -59,8 +59,11 @@ body,
   min-height: 100dvh;
   background: var(--bg);
   color: var(--text);
-  overflow-x: hidden;
-  overscroll-behavior-y: none;
+}
+
+html {
+  overflow-y: auto;
+  overflow-x: clip;
 }
 
 body {
@@ -68,6 +71,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-overflow-scrolling: touch;
 }
 
 .mono {
@@ -100,6 +104,7 @@ button:disabled {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
   background: var(--bg);

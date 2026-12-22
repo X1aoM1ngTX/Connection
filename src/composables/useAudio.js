@@ -74,7 +74,7 @@ export function useAudio() {
     const token = playToken
     const key = `${packId}:${wordId}:${type}`
     const suffix = type === 'example' ? '_ex' : ''
-    const url = `./audio/${packId}/${wordId}${suffix}.mp3`
+    const url = `./audio/${packId}/${wordId}${suffix}.mp3?v=5`
 
     playingKey.value = key
 

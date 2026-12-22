@@ -27,7 +27,7 @@ const props = defineProps({
 const emit = defineEmits(['back', 'open-list', 'next-pack'])
 
 const { playingKey, lastSource, play, stopAll } = useAudio()
-const { state, isStarred, toggleStar, markKnown, markLearning } = useProgress()
+const { state, getStatus, isStarred, toggleStar, markKnown, markLearning } = useProgress()
 
 let uidSeq = 1
 function tagItems(items) {
@@ -110,9 +110,15 @@ const starredNow = computed(() =>
   current.value ? isStarred(current.value.packId, current.value.id) : false
 )
 
+const currentStatus = computed(() =>
+  current.value ? getStatus(current.value.packId, current.value.id) : 'new'
+)
+const canGoPrev = computed(() => cursor.value > 0)
+const canGoNext = computed(() => cursor.value + 1 < queue.value.length)
+
 const swipeHint = computed(() => {
-  if (dragX.value > 52) return 'known'
-  if (dragX.value < -52) return 'learning'
+  if (dragX.value < -52 && canGoNext.value) return 'next'
+  if (dragX.value > 52 && canGoPrev.value) return 'prev'
   return ''
 })
 
@@ -121,7 +127,7 @@ function playCurrentWord() {
   play({
     packId: current.value.packId,
     wordId: current.value.id,
-    text: current.value.word,
+    text: current.value.ttsText || current.value.word,
     type: 'word',
     rate: state.settings.speechRate,
   })
@@ -132,7 +138,7 @@ function playCurrentExample() {
   play({
     packId: current.value.packId,
     wordId: current.value.id,
-    text: current.value.example,
+    text: current.value.exampleTts || current.value.example,
     type: 'example',
     rate: state.settings.speechRate,
   })
@@ -172,14 +178,66 @@ function toggleShuffleMode() {
   }
 }
 
+function navigate(direction) {
+  if (!current.value || isComplete.value || isFinishing.value) return
+  if (direction === 'next' && !canGoNext.value) {
+    dragX.value = 0
+    return
+  }
+  if (direction === 'prev' && !canGoPrev.value) {
+    dragX.value = 0
+    return
+  }
+
+  const item = current.value
+  const wasRevealed = revealed.value
+  const releaseX = dragX.value
+
+  // Swipe left (next)  -> old card exits LEFT,  new card enters from RIGHT
+  // Swipe right (prev) -> old card exits RIGHT, previous card enters from LEFT
+  const exitDir = direction === 'next' ? 'left' : 'right'
+  const enterFrom = exitDir === 'left' ? 'from-right' : 'from-left'
+
+  clearTimeout(animTimer)
+  leavingCard.value = {
+    item,
+    revealed: wasRevealed,
+    startX: releaseX,
+    dir: exitDir,
+    badge: direction === 'next' ? '下一张' : '上一张',
+    badgeType: 'nav',
+    flying: false,
+  }
+
+  dragX.value = 0
+  dragging.value = false
+  revealed.value = false
+  enterPhase.value = enterFrom
+
+  cursor.value += direction === 'next' ? 1 : -1
+
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      if (leavingCard.value) {
+        leavingCard.value = { ...leavingCard.value, flying: true }
+      }
+      enterPhase.value = 'settled'
+    })
+  })
+
+  animTimer = setTimeout(() => {
+    leavingCard.value = null
+    enterPhase.value = ''
+  }, 300)
+}
+
 function advance(action) {
   if (!current.value || isComplete.value || isFinishing.value) return
   const item = current.value
   const wasRevealed = revealed.value
   const releaseX = dragX.value
 
-  // Swipe left (learning) -> old card exits LEFT, new card enters from RIGHT
-  // Swipe right (known)   -> old card exits RIGHT, new card enters from LEFT
+  // Button action genuinely marks the word as known / learning
   const exitDir = action === 'learning' ? 'left' : 'right'
   const enterFrom = exitDir === 'left' ? 'from-right' : 'from-left'
 
@@ -205,6 +263,8 @@ function advance(action) {
     revealed: wasRevealed,
     startX: releaseX,
     dir: exitDir,
+    badge: action === 'known' ? '记住了' : '未记住',
+    badgeType: action === 'known' ? 'known' : 'learning',
     flying: false,
   }
 
@@ -295,7 +355,12 @@ function onTouchMove(e) {
     }
   }
   if (gestureLocked === 'horizontal') {
-    dragX.value = dx
+    // Gentle rubber-band resistance at deck edges
+    if ((dx > 0 && !canGoPrev.value) || (dx < 0 && !canGoNext.value)) {
+      dragX.value = dx * 0.25
+    } else {
+      dragX.value = dx
+    }
   }
 }
 
@@ -307,10 +372,10 @@ function onTouchEnd() {
     setTimeout(() => {
       justSwiped = false
     }, 220)
-    if (dragX.value > 78) {
-      advance('known')
-    } else if (dragX.value < -78) {
-      advance('learning')
+    if (dragX.value < -78 && canGoNext.value) {
+      navigate('next')
+    } else if (dragX.value > 78 && canGoPrev.value) {
+      navigate('prev')
     } else {
       dragX.value = 0
     }
@@ -325,16 +390,16 @@ function onCardClick() {
   revealed.value = !revealed.value
 }
 
-// Desktop keyboard shortcuts for fast testing
+// Desktop keyboard shortcuts: arrows browse cards without marking status
 function onKeyDown(e) {
   if (isComplete.value) return
   if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
   if (e.code === 'ArrowLeft') {
     e.preventDefault()
-    advance('learning')
+    navigate('prev')
   } else if (e.code === 'ArrowRight') {
     e.preventDefault()
-    advance('known')
+    navigate('next')
   } else if (e.code === 'Space') {
     e.preventDefault()
     revealed.value = !revealed.value
@@ -548,12 +613,14 @@ const audioSourceLabel = computed(() => {
           @touchend="onTouchEnd"
           @click="onCardClick"
         >
-          <div v-if="swipeHint === 'known'" class="swipe-badge known">记住了</div>
-          <div v-if="swipeHint === 'learning'" class="swipe-badge learning">未记住</div>
+          <div v-if="swipeHint === 'next'" class="swipe-badge nav-right">下一张</div>
+          <div v-if="swipeHint === 'prev'" class="swipe-badge nav-left">上一张</div>
 
           <div class="card-head">
             <div class="card-tags">
               <span class="tag mono">{{ current.pos || 'term' }}</span>
+              <span v-if="currentStatus === 'known'" class="tag status-known">已记住</span>
+              <span v-else-if="currentStatus === 'learning'" class="tag status-learning">待复习</span>
               <span v-if="current._retry" class="tag retry">回炉复习</span>
             </div>
             <span v-if="audioSourceLabel" class="source-tag">{{ audioSourceLabel }}</span>
@@ -573,10 +640,10 @@ const audioSourceLabel = computed(() => {
                 <span></span><span></span><span></span>
               </span>
               <Volume2 v-else :size="15" :stroke-width="1.5" />
-              <span v-if="state.settings.showPhoneticOnFront" class="phonetic">
+              <span v-if="state.settings.showPhoneticOnFront && current.phonetic" class="phonetic">
                 {{ current.phonetic }}
               </span>
-              <span v-else class="phonetic">听发音</span>
+              <span v-else class="phonetic">点击听发音</span>
             </button>
 
             <div
@@ -627,8 +694,8 @@ const audioSourceLabel = computed(() => {
           </div>
 
           <div v-else class="tap-hint">
-            <span>点击翻面查看词源与发音提示</span>
-            <span class="sub">左滑未记住 · 右滑记住了</span>
+            <span>点击翻面查看释义与详情</span>
+            <span class="sub">左滑下一张 · 右滑上一张 · 点底部按钮标记掌握</span>
           </div>
         </article>
 
@@ -643,9 +710,17 @@ const audioSourceLabel = computed(() => {
         >
           <div
             class="swipe-badge"
-            :class="leavingCard.dir === 'right' ? 'known' : 'learning'"
+            :class="
+              leavingCard.badgeType === 'known'
+                ? 'known'
+                : leavingCard.badgeType === 'learning'
+                ? 'learning'
+                : leavingCard.dir === 'left'
+                ? 'nav-right'
+                : 'nav-left'
+            "
           >
-            {{ leavingCard.dir === 'right' ? '记住了' : '未记住' }}
+            {{ leavingCard.badge }}
           </div>
 
           <div class="card-head">
@@ -660,7 +735,7 @@ const audioSourceLabel = computed(() => {
             </div>
             <div class="speak-pill">
               <Volume2 :size="15" :stroke-width="1.5" />
-              <span class="phonetic">{{ leavingCard.item.phonetic }}</span>
+              <span class="phonetic">{{ leavingCard.item.phonetic || '点击听发音' }}</span>
             </div>
             <div
               v-if="leavingCard.item.code && (state.settings.showCodeOnFront || leavingCard.revealed)"
@@ -805,6 +880,8 @@ const audioSourceLabel = computed(() => {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   will-change: transform, opacity;
   backface-visibility: hidden;
 }
@@ -851,6 +928,18 @@ const audioSourceLabel = computed(() => {
   background: var(--negative-soft);
 }
 
+.swipe-badge.nav-right {
+  right: 20px;
+  color: var(--text-secondary);
+  background: var(--surface-elevated);
+}
+
+.swipe-badge.nav-left {
+  left: 20px;
+  color: var(--text-secondary);
+  background: var(--surface-elevated);
+}
+
 .card-head {
   display: flex;
   justify-content: space-between;
@@ -875,6 +964,16 @@ const audioSourceLabel = computed(() => {
 .tag.retry {
   color: var(--warning);
   background: var(--warning-soft);
+}
+
+.tag.status-known {
+  color: var(--positive);
+  background: var(--positive-soft);
+}
+
+.tag.status-learning {
+  color: var(--negative);
+  background: var(--negative-soft);
 }
 
 .source-tag {

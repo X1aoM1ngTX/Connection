@@ -13,6 +13,20 @@ const dailyPct = computed(() => Math.min(100, Math.round((state.stats.todayCount
 const overallPct = computed(() =>
   totalWords.value ? Math.round((knownCount.value / totalWords.value) * 100) : 0
 )
+
+const groupedPacks = computed(() => {
+  const groups = []
+  for (const pack of PACKS) {
+    const name = pack.stage || '词库'
+    let group = groups.find((g) => g.name === name)
+    if (!group) {
+      group = { name, items: [] }
+      groups.push(group)
+    }
+    group.items.push(pack)
+  }
+  return groups
+})
 </script>
 
 <template>
@@ -97,39 +111,44 @@ const overallPct = computed(() =>
       </button>
     </section>
 
-    <!-- Progression List -->
+    <!-- Progression Roadmap (grouped by university curriculum stage) -->
     <section class="section">
       <div class="section-head">
         <h2>词库路线</h2>
         <span class="section-meta num">{{ totalWords }} 词 · 离线可用</span>
       </div>
 
-      <div class="pack-list">
-        <button
-          v-for="pack in PACKS"
-          :key="pack.id"
-          class="pack-row"
-          @click="emit('open-pack', pack)"
-        >
-          <div class="pack-level mono num">{{ pack.level }}</div>
-          <div class="pack-body">
-            <div class="pack-top">
-              <span class="pack-title">{{ pack.title }}</span>
-              <span class="pack-count num">
-                {{ getPackStats(pack).known }}/{{ getPackStats(pack).total }}
-              </span>
-            </div>
-            <div class="pack-sub">{{ pack.subtitle }}</div>
-            <div class="hatch-track pack-track">
-              <div
-                class="hatch-fill"
-                :class="{ completed: getPackStats(pack).pct === 100 }"
-                :style="{ width: getPackStats(pack).pct + '%' }"
-              ></div>
-            </div>
+      <div class="stages">
+        <div v-for="group in groupedPacks" :key="group.name" class="stage-group">
+          <div class="stage-label">{{ group.name }}</div>
+          <div class="pack-list">
+            <button
+              v-for="pack in group.items"
+              :key="pack.id"
+              class="pack-row"
+              @click="emit('open-pack', pack)"
+            >
+              <div class="pack-level mono num">{{ pack.level }}</div>
+              <div class="pack-body">
+                <div class="pack-top">
+                  <span class="pack-title">{{ pack.title }}</span>
+                  <span class="pack-count num">
+                    {{ getPackStats(pack).known }}/{{ getPackStats(pack).total }}
+                  </span>
+                </div>
+                <div class="pack-sub">{{ pack.subtitle }}</div>
+                <div class="hatch-track pack-track">
+                  <div
+                    class="hatch-fill"
+                    :class="{ completed: getPackStats(pack).pct === 100 }"
+                    :style="{ width: getPackStats(pack).pct + '%' }"
+                  ></div>
+                </div>
+              </div>
+              <ChevronRight :size="16" :stroke-width="1.5" class="pack-chevron" />
+            </button>
           </div>
-          <ChevronRight :size="16" :stroke-width="1.5" class="pack-chevron" />
-        </button>
+        </div>
       </div>
     </section>
   </div>
@@ -137,7 +156,7 @@ const overallPct = computed(() =>
 
 <style scoped>
 .home {
-  padding: 16px 20px 32px;
+  padding: 16px 20px 44px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -341,6 +360,26 @@ const overallPct = computed(() =>
 .section-meta {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.stages {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stage-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stage-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 0 4px;
+  letter-spacing: 0.04em;
 }
 
 .pack-list {

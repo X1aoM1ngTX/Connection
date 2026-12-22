@@ -63,21 +63,23 @@ async def main() -> None:
         for item in pack.get("words", []):
             word_id = item["id"]
             word_mp3 = AUDIO_DIR / pack_id / f"{word_id}.mp3"
+            word_tts = item.get("ttsText") or item["word"]
             if args.force and word_mp3.exists():
                 word_mp3.unlink()
             if word_mp3.exists() and word_mp3.stat().st_size > 200:
                 skipped += 1
             else:
-                tasks.append(synthesize(edge_tts, sem, item["word"], args.voice, word_mp3, args.rate, f"{pack_id}/{word_id}.mp3"))
+                tasks.append(synthesize(edge_tts, sem, word_tts, args.voice, word_mp3, args.rate, f"{pack_id}/{word_id}.mp3"))
 
             if args.examples and item.get("example"):
                 ex_mp3 = AUDIO_DIR / pack_id / f"{word_id}_ex.mp3"
+                ex_tts = item.get("exampleTts") or item["example"]
                 if args.force and ex_mp3.exists():
                     ex_mp3.unlink()
                 if ex_mp3.exists() and ex_mp3.stat().st_size > 200:
                     skipped += 1
                 else:
-                    tasks.append(synthesize(edge_tts, sem, item["example"], args.voice, ex_mp3, "+0%", f"{pack_id}/{word_id}_ex.mp3"))
+                    tasks.append(synthesize(edge_tts, sem, ex_tts, args.voice, ex_mp3, "+0%", f"{pack_id}/{word_id}_ex.mp3"))
 
     print(f"Existing: {skipped}, To generate: {len(tasks)}", flush=True)
     if tasks:

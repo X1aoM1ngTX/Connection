@@ -17,6 +17,8 @@ function defaultState() {
     status: {},
     // array of wordKeys
     starred: [],
+    // slot ('pack:<id>' | 'learning' | 'starred') -> last left-off deck snapshot
+    resume: {},
     stats: {
       date: todayStr(),
       todayCount: 0,
@@ -43,6 +45,10 @@ function loadState() {
     return {
       status: parsed.status || {},
       starred: Array.isArray(parsed.starred) ? parsed.starred : [],
+      resume:
+        parsed.resume && typeof parsed.resume === 'object' && !Array.isArray(parsed.resume)
+          ? parsed.resume
+          : {},
       stats: { ...base.stats, ...(parsed.stats || {}) },
       settings: { ...base.settings, ...(parsed.settings || {}) },
     }
@@ -177,10 +183,26 @@ export function useProgress() {
     return list
   }
 
+  function getResume(slot) {
+    return (slot && state.resume[slot]) || null
+  }
+
+  function saveResume(slot, data) {
+    if (!slot) return
+    state.resume[slot] = { ...data, updatedAt: Date.now() }
+  }
+
+  function clearResume(slot) {
+    if (slot && Object.prototype.hasOwnProperty.call(state.resume, slot)) {
+      delete state.resume[slot]
+    }
+  }
+
   function resetAll() {
     const fresh = defaultState()
     state.status = {}
     state.starred = []
+    state.resume = {}
     state.stats = fresh.stats
   }
 
@@ -197,6 +219,9 @@ export function useProgress() {
     markLearning,
     getPackStats,
     getAllFlatWords,
+    getResume,
+    saveResume,
+    clearResume,
     resetAll,
   }
 }

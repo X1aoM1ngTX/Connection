@@ -6,17 +6,34 @@ import WordListSheet from './components/WordListSheet.vue'
 import SettingsSheet from './components/SettingsSheet.vue'
 import { PACKS } from './data/packs'
 import { useProgress } from './composables/useProgress'
+import { useBackButton, exitApp } from './composables/useBackButton'
 
-const { getStatus, isStarred, getAllFlatWords } = useProgress()
+const { getStatus, isStarred, getAllFlatWords, getResume } = useProgress()
 
 const view = ref('home') // 'home' | 'study'
 const activePack = ref(null)
 const studyMode = ref('pack') // 'pack' | 'learning' | 'starred'
 const startIndex = ref(0)
+// Bumped on every list jump so FlashcardStudy re-mounts even when the index didn't change
+const studyNonce = ref(0)
+// Deck snapshot handed to FlashcardStudy when entering from home; null = start fresh
+const resumePayload = ref(null)
 
 const showSettings = ref(false)
 const showWordList = ref(false)
 const browsingAll = ref(false)
+
+// Lightweight toast for "press back again" and resume hints
+const toast = ref('')
+let toastTimer = null
+
+function showToast(message, ms = 1800) {
+  toast.value = message
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    toast.value = ''
+  }, ms)
+}
 
 function withPackMeta(pack) {
   return pack.words.map((w) => ({
@@ -55,10 +72,17 @@ const hasNextPack = computed(() => {
   return idx >= 0 && idx < PACKS.length - 1
 })
 
-function openPack(pack, wordIndex = 0) {
+// Each pack (and each special list) remembers its own place
+const currentResumeSlot = computed(() =>
+  studyMode.value === 'pack' ? `pack:${activePack.value?.id || ''}` : studyMode.value
+)
+
+// `resume: false` when the caller already decided where to land (word picked from the list)
+function openPack(pack, wordIndex = 0, { resume = true } = {}) {
   studyMode.value = 'pack'
   activePack.value = pack
   startIndex.value = wordIndex
+  resumePayload.value = resume ? getResume(`pack:${pack.id}`) : null
   view.value = 'study'
 }
 
@@ -66,6 +90,7 @@ function openSpecial(mode) {
   studyMode.value = mode
   activePack.value = null
   startIndex.value = 0
+  resumePayload.value = getResume(mode)
   view.value = 'study'
 }
 
@@ -93,18 +118,48 @@ function handleSelectWordFromList(w) {
     const pack = PACKS.find((p) => p.id === w.packId)
     if (pack) {
       const idx = pack.words.findIndex((item) => item.id === w.id)
-      openPack(pack, Math.max(0, idx))
+      openPack(pack, Math.max(0, idx), { resume: false })
     }
   } else {
     const idx = activeWords.value.findIndex((item) => item.packId === w.packId && item.id === w.id)
     if (idx >= 0) {
       startIndex.value = idx
-      if (studyMode.value === 'pack' && activePack.value) {
-        activePack.value = { ...activePack.value }
-      }
+      resumePayload.value = null
+      studyNonce.value += 1
     }
   }
 }
+
+function onResumed({ index, total }) {
+  showToast(`已回到上次位置 ${index}/${total}`)
+}
+
+// System back = one level up. Only home has no parent, so it exits (with a press-again guard).
+let lastBackAt = 0
+
+function handleNativeBack() {
+  if (showSettings.value) {
+    showSettings.value = false
+    return
+  }
+  if (showWordList.value) {
+    showWordList.value = false
+    return
+  }
+  if (view.value === 'study') {
+    view.value = 'home'
+    return
+  }
+  const now = Date.now()
+  if (now - lastBackAt < 2000) {
+    exitApp()
+    return
+  }
+  lastBackAt = now
+  showToast('再按一次退出')
+}
+
+useBackButton(handleNativeBack)
 </script>
 
 <template>
@@ -119,15 +174,19 @@ function handleSelectWordFromList(w) {
 
     <FlashcardStudy
       v-else
-      :key="studyMode + ':' + (activePack?.id || '') + ':' + startIndex"
+      :key="studyMode + ':' + (activePack?.id || '') + ':' + startIndex + ':' + studyNonce"
       :title="studyTitle"
       :level="studyLevel"
       :words="activeWords"
       :initial-index="startIndex"
       :has-next-pack="hasNextPack"
+      :resume-slot="currentResumeSlot"
+      :resume-data="resumePayload"
       @back="view = 'home'"
       @open-list="openPackList"
       @next-pack="goNextPack"
+      @resumed="onResumed"
+      @toast="showToast"
     />
 
     <WordListSheet
@@ -139,5 +198,9 @@ function handleSelectWordFromList(w) {
     />
 
     <SettingsSheet v-if="showSettings" @close="showSettings = false" />
+
+    <transition name="toast">
+      <div v-if="toast" class="app-toast">{{ toast }}</div>
+    </transition>
   </div>
 </template>

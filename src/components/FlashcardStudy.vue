@@ -22,16 +22,25 @@ const props = defineProps({
   words: { type: Array, required: true },
   initialIndex: { type: Number, default: 0 },
   hasNextPack: { type: Boolean, default: false },
+  // Progress is persisted per slot so every pack keeps its own place
+  resumeSlot: { type: String, default: '' },
+  // Snapshot saved on the previous visit; null when the user picked a word from the list
+  resumeData: { type: Object, default: null },
 })
 
-const emit = defineEmits(['back', 'open-list', 'next-pack'])
+const emit = defineEmits(['back', 'open-list', 'next-pack', 'resumed', 'toast'])
 
 const { playingKey, lastSource, play, stopAll } = useAudio()
-const { state, getStatus, isStarred, toggleStar, markKnown, markLearning } = useProgress()
+const { state, getStatus, isStarred, toggleStar, markKnown, markLearning, saveResume, clearResume } =
+  useProgress()
 
 let uidSeq = 1
 function tagItems(items) {
   return items.map((w) => ({ ...w, _uid: uidSeq++ }))
+}
+
+function wordKey(w) {
+  return `${w.packId}:${w.id}`
 }
 
 function shuffleArray(items) {
@@ -59,14 +68,75 @@ function buildInitialQueue(items, initialIdx = 0) {
   return { list: shuffleArray(tagged), startCursor: 0 }
 }
 
+// Rebuild the deck exactly as it was left: same order, retry cards, cursor and session tallies.
+// Words that no longer exist (pack edited since) are dropped and the cursor shifted back.
+function buildResumedQueue(data) {
+  if (!data || !Array.isArray(data.queue) || !data.queue.length) return null
+  const index = new Map(props.words.map((w) => [wordKey(w), w]))
+  const retryAt = new Set(Array.isArray(data.retries) ? data.retries : [])
+  const list = []
+  let cursor = Number.isInteger(data.cursor) ? data.cursor : 0
+  data.queue.forEach((key, i) => {
+    const w = index.get(key)
+    if (!w) {
+      if (i < cursor) cursor -= 1
+      return
+    }
+    list.push({ ...w, _uid: uidSeq++, ...(retryAt.has(i) ? { _retry: true } : {}) })
+  })
+  if (!list.length) return null
+  cursor = Math.max(0, Math.min(cursor, list.length - 1))
+  const missedItems = (Array.isArray(data.missedKeys) ? data.missedKeys : [])
+    .map((k) => index.get(k))
+    .filter(Boolean)
+  return {
+    list,
+    cursor,
+    known: Number.isInteger(data.known) ? data.known : 0,
+    missed: Number.isInteger(data.missed) ? data.missed : 0,
+    missedItems,
+  }
+}
+
 const initData = buildInitialQueue(props.words, props.initialIndex)
-const queue = ref(initData.list)
-const cursor = ref(initData.startCursor)
+const resumed = props.resumeSlot ? buildResumedQueue(props.resumeData) : null
+if (props.resumeSlot && !resumed) clearResume(props.resumeSlot)
+
+const queue = ref(resumed ? resumed.list : initData.list)
+const cursor = ref(resumed ? resumed.cursor : initData.startCursor)
 const revealed = ref(false)
-const sessionKnown = ref(0)
-const sessionMissed = ref(0)
-const missedItems = ref([])
+const sessionKnown = ref(resumed ? resumed.known : 0)
+const sessionMissed = ref(resumed ? resumed.missed : 0)
+const missedItems = ref(resumed ? resumed.missedItems : [])
 const isComplete = ref(false)
+
+function persistResume() {
+  if (!props.resumeSlot) return
+  // Nothing to come back to: finished, or never left the first card without marking any
+  if (
+    isComplete.value ||
+    !queue.value.length ||
+    (cursor.value === 0 && !sessionKnown.value && !sessionMissed.value)
+  ) {
+    clearResume(props.resumeSlot)
+    return
+  }
+  saveResume(props.resumeSlot, {
+    queue: queue.value.map(wordKey),
+    retries: queue.value.flatMap((w, i) => (w._retry ? [i] : [])),
+    cursor: cursor.value,
+    known: sessionKnown.value,
+    missed: sessionMissed.value,
+    missedKeys: missedItems.value.map(wordKey),
+  })
+}
+
+watch(
+  // queue identity changes on shuffle / restart; a retry card is spliced in right before
+  // the cursor moves, so a shallow source is enough
+  [() => queue.value, cursor, sessionKnown, sessionMissed, isComplete],
+  persistResume
+)
 
 // Directional exit + opposite-side enter transition state
 // leavingCard stays mounted in absolute layer and flies off to exitDir ('left' | 'right')
@@ -335,6 +405,26 @@ function restartAll() {
   sessionMissed.value = 0
 }
 
+// Two-tap confirm before throwing away the current round, same pattern as SettingsSheet reset
+const confirmRestart = ref(false)
+let restartTimer = null
+
+function handleRestart() {
+  if (isComplete.value) return
+  if (!confirmRestart.value) {
+    confirmRestart.value = true
+    clearTimeout(restartTimer)
+    restartTimer = setTimeout(() => {
+      confirmRestart.value = false
+    }, 2500)
+    return
+  }
+  clearTimeout(restartTimer)
+  confirmRestart.value = false
+  restartAll()
+  emit('toast', '已从头开始')
+}
+
 // Touch handlers
 function onTouchStart(e) {
   if (isComplete.value || e.touches.length !== 1) return
@@ -408,30 +498,22 @@ function onKeyDown(e) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeyDown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeyDown)
+  if (resumed) emit('resumed', { index: cursor.value + 1, total: queue.value.length })
+})
 
 onBeforeUnmount(() => {
   clearTimeout(animTimer)
+  clearTimeout(restartTimer)
   window.removeEventListener('keydown', onKeyDown)
   stopAll()
 })
 
-watch(
-  () => props.words,
-  (newWords) => {
-    clearTimeout(animTimer)
-    leavingCard.value = null
-    enterPhase.value = ''
-    const nextInit = buildInitialQueue(newWords, props.initialIndex)
-    queue.value = nextInit.list
-    cursor.value = nextInit.startCursor
-    revealed.value = false
-    isComplete.value = false
-    sessionKnown.value = 0
-    sessionMissed.value = 0
-    missedItems.value = []
-  }
-)
+// NOTE: no watcher on `props.words`. learning / starred lists are recomputed as words get
+// marked, so `words` shrinks mid-round; the deck is a snapshot of when the round started and
+// must stay put, otherwise every "known" would reset to card 1 and wipe the session tallies.
+// Re-decks (next pack, list jump) happen through the component `key` in App.vue instead.
 
 watch(
   () => current.value?._uid,
@@ -550,6 +632,15 @@ const audioSourceLabel = computed(() => {
         </button>
         <button class="icon-btn" title="词表" @click="emit('open-list')">
           <List :size="18" :stroke-width="1.5" />
+        </button>
+        <button
+          v-if="!isComplete"
+          class="icon-btn"
+          :class="{ active: confirmRestart }"
+          :title="confirmRestart ? '再点一次确认重新开始' : '重新开始本轮'"
+          @click="handleRestart"
+        >
+          <RotateCcw :size="17" :stroke-width="1.5" />
         </button>
       </div>
     </header>

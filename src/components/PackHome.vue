@@ -6,13 +6,26 @@ import { useProgress } from '../composables/useProgress'
 
 const emit = defineEmits(['open-pack', 'open-special', 'open-settings', 'open-browse'])
 
-const { state, totalWords, knownCount, learningCount, starredCount, getPackStats } = useProgress()
+const { state, totalWords, knownCount, learningCount, starredCount, getPackStats, getResume } =
+  useProgress()
 
 const dailyGoal = 20
 const dailyPct = computed(() => Math.min(100, Math.round((state.stats.todayCount / dailyGoal) * 100)))
 const overallPct = computed(() =>
   totalWords.value ? Math.round((knownCount.value / totalWords.value) * 100) : 0
 )
+
+// packId -> "cursor/total" for packs left mid-round; first-card-only snapshots don't count
+const resumeByPack = computed(() => {
+  const map = {}
+  for (const pack of PACKS) {
+    const r = getResume(`pack:${pack.id}`)
+    if (r && r.cursor && Array.isArray(r.queue) && r.queue.length) {
+      map[pack.id] = `${r.cursor + 1}/${r.queue.length}`
+    }
+  }
+  return map
+})
 
 const groupedPacks = computed(() => {
   const groups = []
@@ -136,7 +149,12 @@ const groupedPacks = computed(() => {
                     {{ getPackStats(pack).known }}/{{ getPackStats(pack).total }}
                   </span>
                 </div>
-                <div class="pack-sub">{{ pack.subtitle }}</div>
+                <div class="pack-sub-row">
+                  <span class="pack-sub">{{ pack.subtitle }}</span>
+                  <span v-if="resumeByPack[pack.id]" class="pack-resume mono num">
+                    继续 {{ resumeByPack[pack.id] }}
+                  </span>
+                </div>
                 <div class="hatch-track pack-track">
                   <div
                     class="hatch-fill"
@@ -448,13 +466,30 @@ const groupedPacks = computed(() => {
   flex-shrink: 0;
 }
 
+.pack-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
 .pack-sub {
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-bottom: 4px;
+}
+
+.pack-resume {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
 }
 
 .pack-track {
